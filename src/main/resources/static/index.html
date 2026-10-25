@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReplyWise: AI Email Reply Assistant</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #1d1d1f; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 16px 60px; display: grid; gap: 14px; }
+  h1 { margin: 0; }
+  p.sub { margin: 0; color: #555; }
+  textarea, input, select, button { font: inherit; }
+  textarea, input, select { width: 100%; padding: 10px; border: 1px solid #c8cbd0; border-radius: 8px; background: #fff; }
+  textarea { min-height: 170px; resize: vertical; }
+  label { font-size: 14px; font-weight: 600; display: grid; gap: 6px; }
+  .row { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  button { padding: 11px 16px; border: 0; border-radius: 8px; background: #2f5bea; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  button.secondary { background: #e3e6ee; color: #1d1d1f; }
+  #error { color: #c0392b; min-height: 20px; font-size: 14px; }
+  #result { background: #fff; border: 1px solid #dfe2e8; border-radius: 10px; padding: 14px; white-space: pre-wrap; min-height: 80px; }
+  .small { font-size: 13px; color: #666; }
+  .actions { display: flex; gap: 10px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ReplyWise</h1>
+  <p class="sub">Paste an email, pick a tone, get a ready-to-edit reply.</p>
+
+  <label>Email you received
+    <textarea id="email" maxlength="5000" placeholder="Paste the email here…"></textarea>
+  </label>
+  <div class="small"><span id="count">0</span> / 5000</div>
+
+  <div class="row">
+    <label>Tone <select id="tone"></select></label>
+    <label>Extra instructions (optional)
+      <input id="instructions" maxlength="300" placeholder="e.g. decline politely and suggest next week">
+    </label>
+  </div>
+
+  <div class="actions">
+    <button id="generate">Generate reply</button>
+    <span class="small" id="status"></span>
+  </div>
+  <div id="error"></div>
+
+  <label>Suggested reply</label>
+  <div id="result">Your reply will appear here.</div>
+  <div class="actions"><button id="copy" class="secondary" disabled>Copy reply</button></div>
+  <p class="small">AI-generated drafts can contain mistakes. Always read and edit before sending.</p>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+
+  async function loadTones() {
+    try {
+      const res = await fetch('/api/tones');
+      const tones = await res.json();
+      tones.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.id; opt.textContent = t.label;
+        $('tone').appendChild(opt);
+      });
+    } catch (e) { $('error').textContent = 'Could not load tones.'; }
+  }
+
+  async function generate() {
+    $('error').textContent = '';
+    const emailContent = $('email').value.trim();
+    if (!emailContent) { $('error').textContent = 'Please paste an email first.'; return; }
+    $('generate').disabled = true; $('copy').disabled = true;
+    $('status').textContent = 'Writing…';
+    try {
+      const res = await fetch('/api/replies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          emailContent,
+          tone: $('tone').value,
+          instructions: $('instructions').value.trim() || null
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.error) || 'Something went wrong. Please try again.');
+      $('result').textContent = data.reply;      // textContent, so model output can never inject HTML
+      $('copy').disabled = false;
+    } catch (e) {
+      $('error').textContent = e.message;
+    } finally {
+      $('generate').disabled = false; $('status').textContent = '';
+    }
+  }
+
+  $('generate').onclick = generate;
+  $('email').addEventListener('input', () => { $('count').textContent = $('email').value.length; });
+  $('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('result').textContent); $('status').textContent = 'Copied!'; }
+    catch (e) { $('status').textContent = 'Copy failed, select the text manually.'; }
+  };
+  loadTones();
+</script>
+</body>
+</html>
